@@ -1,4 +1,4 @@
-import type { CarrierClient, DeliveryZone } from "./carrier.js";
+import type { CarrierClient, CarrierRateResponse, DeliveryZone } from "./carrier.js";
 import type { Money } from "./money.js";
 
 /** Запрос на расчёт доставки. */
@@ -21,6 +21,18 @@ const STANDARD_ETA_DAYS = 2;
 const REMOTE_ETA_DAYS = 5;
 const REMOTE_SURCHARGE_CENTS = 500;
 
+/**
+ * Приводит ответ перевозчика к внутреннему типу Money.
+ * Перевозчик присылает цену в одном из двух форматов: { rate_cents, cur } или { rateCents, currency }.
+ * Формат определяется оператором in, поэтому поле rate_cents учитывается и в прототипе объекта.
+ */
+function normalizeCarrierRate(response: CarrierRateResponse): Money {
+  if ("rate_cents" in response) {
+    return { amountCents: response.rate_cents, currency: response.cur };
+  }
+  return { amountCents: response.rateCents, currency: response.currency };
+}
+
 export class DeliveryQuoteService {
   private readonly carrier: CarrierClient;
 
@@ -30,15 +42,7 @@ export class DeliveryQuoteService {
 
   quote(request: DeliveryQuoteRequest): DeliveryQuote {
     const response = this.carrier.getRate(request.zone, request.weightGrams);
-
-    // Перевозчик присылает цену в одном из двух форматов.
-    // Приводим оба формата к внутреннему типу Money.
-    let carrierRate: Money;
-    if ("rate_cents" in response) {
-      carrierRate = { amountCents: response.rate_cents, currency: response.cur };
-    } else {
-      carrierRate = { amountCents: response.rateCents, currency: response.currency };
-    }
+    const carrierRate = normalizeCarrierRate(response);
 
     if (request.zone === "remote") {
       return {
